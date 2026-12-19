@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>3.0.0</Version>
+    <PackageId>MailTd</PackageId>
+    <Authors>Mail.td</Authors>
+    <Description>Official .NET client for Mail.td mailboxes and private email testing over HTTP API v2.</Description>
+    <PackageProjectUrl>https://mail.td/api</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/mailtd/mailtd-dotnet</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>mailtd;email;testing;mailbox;webhooks</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../../LICENSE" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>
