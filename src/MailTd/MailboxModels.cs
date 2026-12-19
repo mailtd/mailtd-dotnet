@@ -11,6 +11,15 @@ public sealed record MailboxDomain(
     int SortOrder,
     bool Custom = false);
 
+/// <summary>A newly created mailbox. Keep both the token and generated password private.</summary>
+public sealed class QuickMailbox
+{
+    public required string Id { get; init; }
+    public required string Address { get; init; }
+    public required string Token { get; init; }
+    public required string Password { get; init; }
+}
+
 /// <summary>The token returned at creation grants access to this mailbox. Keep it private.</summary>
 public sealed class Mailbox
 {

@@ -1,3 +1,5 @@
+using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
 using static MailTd.ApiPath;
 
@@ -14,9 +16,12 @@ public sealed class Mailboxes
     private sealed record PersonalDomains(PersonalDomain[] Domains);
     private sealed record UserStatus(string Status, bool? Downgraded);
 
-    public async Task<IReadOnlyList<MailboxDomain>> ListSystemDomainsAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<MailboxDomain>> ListSystemDomainsAsync(CancellationToken cancellationToken = default) =>
+        SystemDomainsAsync(cancellationToken, retry: true);
+
+    private async Task<IReadOnlyList<MailboxDomain>> SystemDomainsAsync(CancellationToken ct, bool retry)
     {
-        var result = await _api.GetAsync<DomainList>("system-domains", cancellationToken).ConfigureAwait(false);
+        var result = await _api.GetAsync<DomainList>("system-domains", ct, retry: retry).ConfigureAwait(false);
         if (result.Domains is null || result.Domains.Any(d => string.IsNullOrWhiteSpace(d?.Domain)))
             throw new JsonException("Expected a list of named mailbox domains.");
         return result.Domains;
@@ -47,6 +52,77 @@ public sealed class Mailboxes
 
     public Task<Mailbox> CreateAsync(string address, string password, CancellationToken cancellationToken = default) =>
         WithCredentialsAsync("accounts", address, password, cancellationToken);
+
+    private sealed class CreationResponse
+    {
+        public string? Id { get; init; }
+        public string? Address { get; init; }
+        public string? Token { get; init; }
+        public string? Status { get; init; }
+        public int RequiredDifficulty { get; init; }
+    }
+
+    private static string QuickPassword()
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        while (true)
+        {
+            var password = RandomNumberGenerator.GetString(alphabet, 6);
+            if (password.Any(char.IsAsciiLetterUpper) && password.Any(char.IsAsciiLetterLower) && password.Any(char.IsAsciiDigit))
+                return password;
+        }
+    }
+
+    internal async Task<QuickMailbox> CreateRandomAsync(CancellationToken ct)
+    {
+        var domains = await SystemDomainsAsync(ct, retry: false).ConfigureAwait(false);
+        var allowed = domains.Where(d => !d.Custom && (!_api.IsGuest || !d.ProOnly));
+        var domain = allowed.FirstOrDefault(d => d.IsDefault) ?? allowed.FirstOrDefault()
+            ?? throw new InvalidOperationException("No available system domain.");
+        var local = RandomNumberGenerator.GetHexString(20, lowercase: true);
+        var address = $"{local}@{domain.Domain.Trim().ToLowerInvariant()}";
+        var password = QuickPassword();
+
+        int difficulty = 15;
+        string? challenge = null;
+        var challenges = new HashSet<string>();
+        while (true)
+        {
+            var pow = _api.IsGuest
+                ? await MailboxProof.SolveAsync(address, difficulty, challenge, ct).ConfigureAwait(false)
+                : null;
+            object body = pow is null ? new { address, password } : new { address, password, pow };
+            var (status, result) = await _api.SendWithStatusAsync<CreationResponse>(
+                HttpMethod.Post, "accounts", body, ct).ConfigureAwait(false);
+            if (result.Status != "retry")
+            {
+                if (string.IsNullOrWhiteSpace(result.Id) || result.Address != address ||
+                    string.IsNullOrWhiteSpace(result.Token) || result.Token.Any(char.IsWhiteSpace) ||
+                    challenges.Contains(result.Token))
+                    throw new JsonException("Invalid mailbox session.");
+                return new QuickMailbox
+                {
+                    Id = result.Id,
+                    Address = result.Address,
+                    Token = result.Token,
+                    Password = password
+                };
+            }
+
+            // Only an unambiguous guest challenge confirms the POST did not create a mailbox.
+            if (!_api.IsGuest || status != HttpStatusCode.OK || result.Id is not null || result.Address is not null ||
+                result.RequiredDifficulty <= difficulty || result.RequiredDifficulty > 23 ||
+                string.IsNullOrWhiteSpace(result.Token) || result.Token.Length > 512 || !challenges.Add(result.Token))
+                throw new JsonException("Invalid mailbox proof challenge.");
+            if (challenges.Count > 3)
+                throw new JsonException("Mailbox proof challenge limit reached.");
+
+            difficulty = result.RequiredDifficulty;
+            challenge = result.Token;
+            // The challenge counts against the server's one-creation-per-second limit.
+            await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>Request a mailbox token without replacing the client's credential.</summary>
     public Task<Mailbox> ExchangeTokenAsync(string address, string password, CancellationToken cancellationToken = default) =>

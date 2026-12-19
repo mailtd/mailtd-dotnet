@@ -5,15 +5,16 @@ using System.Text.Json;
 
 namespace MailTd;
 
-internal sealed class Transport(HttpClient http, string token, Uri baseUri, TimeSpan timeout, int maxRetries)
+internal sealed class Transport(HttpClient http, string? token, Uri baseUri, TimeSpan timeout, int maxRetries)
 {
     internal static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
     };
 
-    internal bool IsApiToken => token.StartsWith("td_", StringComparison.Ordinal) ||
-                                token.StartsWith("tm_pro_", StringComparison.Ordinal);
+    internal bool IsGuest => token is null;
+    internal bool IsApiToken => token is not null && (token.StartsWith("td_", StringComparison.Ordinal) ||
+                                                       token.StartsWith("tm_pro_", StringComparison.Ordinal));
 
     internal Task<T> GetAsync<T>(string path, CancellationToken ct, TimeSpan? minimumTimeout = null,
         bool retry = true) =>
@@ -23,6 +24,11 @@ internal sealed class Transport(HttpClient http, string token, Uri baseUri, Time
         SendAsync<JsonElement>(method, path, body, ct);
 
     internal async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken ct,
+        TimeSpan? minimumTimeout = null, bool retry = false) =>
+        (await SendWithStatusAsync<T>(method, path, body, ct, minimumTimeout, retry).ConfigureAwait(false)).Body;
+
+    internal async Task<(HttpStatusCode Status, T Body)> SendWithStatusAsync<T>(
+        HttpMethod method, string path, object? body, CancellationToken ct,
         TimeSpan? minimumTimeout = null, bool retry = false)
     {
         var limit = minimumTimeout > timeout ? minimumTimeout.Value : timeout;
@@ -41,7 +47,7 @@ internal sealed class Transport(HttpClient http, string token, Uri baseUri, Time
                     using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead,
                         deadline.Token).ConfigureAwait(false);
                     if (response.IsSuccessStatusCode)
-                        return await ReadAsync<T>(response, deadline.Token).ConfigureAwait(false);
+                        return (response.StatusCode, await ReadAsync<T>(response, deadline.Token).ConfigureAwait(false));
 
                     var hint = RetryAfter(response);
                     delay = hint ?? TimeSpan.FromMilliseconds(Math.Min(30_000, 500 << attempt));
@@ -85,8 +91,12 @@ internal sealed class Transport(HttpClient http, string token, Uri baseUri, Time
 
     private HttpRequestMessage Request(HttpMethod method, string path, string accept, object? body)
     {
+        if (IsGuest && http.DefaultRequestHeaders.Contains("Authorization"))
+            throw new InvalidOperationException("Guest requests require an HttpClient without default authorization.");
+
         var request = new HttpRequestMessage(method, new Uri(baseUri, path));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (token is not null)
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Headers.UserAgent.ParseAdd(MailTdClient.UserAgent);
         request.Headers.Accept.ParseAdd(accept);
         if (body is byte[] raw)

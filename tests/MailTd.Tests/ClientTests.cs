@@ -6,7 +6,7 @@ using Xunit;
 
 namespace MailTd.Tests;
 
-public sealed class ClientTests
+public sealed partial class ClientTests
 {
     private sealed class TestHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send)
         : HttpMessageHandler

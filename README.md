@@ -17,7 +17,7 @@ Receive mail in a password-protected mailbox or verify your app’s email flows 
 Version 3 uses `HttpClient` and `System.Text.Json` from .NET 8 to access the [Mail.td HTTP API v2](https://mail.td/api/v2/docs).
 The C# client has no third-party runtime dependencies.
 
-[Installation](#installation) · [Private inboxes](#private-inboxes) · [Personal mailboxes](#personal-mailboxes) · [Live messages](#live-messages) · [Errors](#errors-and-retries)
+[Installation](#installation) · [Quick mailbox](#quick-mailbox) · [Private inboxes](#private-inboxes) · [Personal mailboxes](#personal-mailboxes) · [Live messages](#live-messages) · [Errors](#errors-and-retries)
 
 ## Installation
 
@@ -27,8 +27,30 @@ Requires .NET 8 or later. Install the package from NuGet:
 dotnet add package MailTd
 ```
 
-In your personal workspace, create an [API token](https://mail.td/pro/tokens) with `personal_full` access to run both examples.
-The examples use the live API by default. In Bash, enter the token without saving it in shell history.
+The examples use the live API by default. Put an example in `Program.cs` and run `dotnet run`.
+
+## Quick mailbox
+
+The generated password is six characters long and includes uppercase letters, lowercase letters and digits.
+
+Create a random mailbox on the default system domain or the first available one.
+The guest client solves proof of work automatically. Use the returned mailbox token to read messages.
+
+```csharp
+using MailTd;
+
+var box = await MailTdClient.Guest().QuickAsync();
+var reader = new MailTdClient(box.Token);
+var page = await reader.Mailboxes.ListMessagesAsync(box.Id);
+Console.WriteLine($"{box.Address} has {page.Messages.Count} messages on the first page.");
+```
+
+Keep `box.Token` and `box.Password` private. Store the password securely to reopen the mailbox later
+with `ExchangeTokenAsync`. Avoid logging the result or serializing it into diagnostics.
+
+For authenticated creation and the examples below, create a personal
+[API token](https://mail.td/pro/tokens) with `personal_full` access.
+In Bash, enter the token without saving it in shell history.
 
 ```bash
 read -r -s -p "Mail.td API token: " MAILTD_TOKEN
@@ -36,7 +58,24 @@ echo
 export MAILTD_TOKEN
 ```
 
-Replace `Program.cs` with either example and run `dotnet run`.
+An authenticated client uses its existing token and skips proof of work. It never falls back to guest
+creation. Both paths leave the original client's credentials unchanged.
+
+```csharp
+using MailTd;
+
+var token = Environment.GetEnvironmentVariable("MAILTD_TOKEN")
+    ?? throw new InvalidOperationException("Set MAILTD_TOKEN.");
+var client = new MailTdClient(token);
+var box = await client.QuickAsync();
+var reader = new MailTdClient(box.Token);
+var page = await reader.Mailboxes.ListMessagesAsync(box.Id);
+```
+
+For local verification, set `var local = new Uri("http://127.0.0.1:8080/");` and use
+`MailTdClient.Guest(baseUri: local)` or `new MailTdClient(token, baseUri: local)`.
+Use `new MailTdClient(box.Token, baseUri: local)` for the reader too. The SDK appends `/api/v2/`
+if needed. Use only local test credentials with a local server.
 
 ## Private inboxes
 
@@ -125,7 +164,7 @@ for the mailbox token and keep it out of logs.
 
 ## Live messages
 
-With a client from either example, use `await foreach` for private inbox notifications over SSE.
+With a workspace or personal API token, use `await foreach` for private inbox notifications over SSE.
 The following loop watches the `qa` inbox across active workspace domains. Supply an exact domain
 instead of `"private"` to narrow the subscription.
 
@@ -153,6 +192,7 @@ by message ID after reconnecting.
 
 | Entry point | Operations |
 | --- | --- |
+| `client.QuickAsync()` | Create a random mailbox and return its ID, address, mailbox token and password |
 | `client.Mailboxes` | Manage personal mailboxes, messages, attachments and custom domains |
 | `client.CatchAll` | List testing domains, inject email, wait for messages and run SMTP load tests |
 | `client.CatchAll.Message(domain, id)` | Read headers, links, text, HTML, SMTP logs, attachments or the original email |
@@ -186,7 +226,9 @@ does this. A custom client's timeout can shorten the SDK's deadline.
   an empty result. Transport failures and malformed JSON are surfaced to the caller.
 - The default per-attempt timeout is 30 seconds. A private long poll reserves at least the requested
   wait plus 10 seconds for transport. SSE uses the timeout for connection setup.
-- The SDK retries read-only GET requests up to three times on HTTP 429 or 503. It honors `Retry-After`
+- `QuickAsync` accepts a cancellation token and never retries HTTP or network failures. Only an explicit
+  guest proof challenge triggers another attempt, up to three times, with a one-second wait before each new proof.
+- By default the SDK retries read-only GET requests up to three times on HTTP 429 or 503. It honors `Retry-After`
   or `RateLimit-Reset` and surfaces cooldowns over 30 seconds immediately. Without a hint, delays
   start at 500 ms and double. Writes, reads with deletion, mailbox polling and SSE are never
   automatically replayed. Set `maxRetries: 0` to disable retries.

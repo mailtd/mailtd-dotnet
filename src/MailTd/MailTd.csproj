@@ -3,7 +3,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>3.0.0</Version>
+    <Version>3.1.0</Version>
     <PackageId>MailTd</PackageId>
     <Authors>Mail.td</Authors>
     <Description>Official .NET client for Mail.td mailboxes and private email testing over HTTP API v2.</Description>

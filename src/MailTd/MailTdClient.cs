@@ -32,10 +32,27 @@ public sealed class MailTdClient
     /// </summary>
     public MailTdClient(string token, HttpClient? httpClient = null, Uri? baseUri = null,
         TimeSpan? timeout = null, int maxRetries = 3)
+        : this(httpClient, baseUri, timeout, maxRetries, ValidateToken(token)) { }
+
+    /// <summary>Create a client without credentials. Use an HTTP client without default authorization.</summary>
+    public static MailTdClient Guest(HttpClient? httpClient = null, Uri? baseUri = null,
+        TimeSpan? timeout = null, int maxRetries = 3) =>
+        new(httpClient, baseUri, timeout, maxRetries, null);
+
+    /// <summary>Create a random mailbox on a system domain. Guests solve proof of work automatically.</summary>
+    public Task<QuickMailbox> QuickAsync(CancellationToken cancellationToken = default) =>
+        Mailboxes.CreateRandomAsync(cancellationToken);
+
+    private static string ValidateToken(string token)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
         if (token.Any(char.IsWhiteSpace))
             throw new ArgumentException("Supply a token without the Bearer prefix.", nameof(token));
+        return token;
+    }
+
+    private MailTdClient(HttpClient? httpClient, Uri? baseUri, TimeSpan? timeout, int maxRetries, string? token)
+    {
         if (maxRetries is < 0 or > 10)
             throw new ArgumentOutOfRangeException(nameof(maxRetries));
 
