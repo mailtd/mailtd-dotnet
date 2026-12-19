@@ -5,6 +5,8 @@
 </p>
 
 <p align="center">
+  <a href="https://www.nuget.org/packages/MailTd"><img src="https://img.shields.io/nuget/v/MailTd" alt="NuGet Version"></a>
+  <a href="https://www.nuget.org/packages/MailTd"><img src="https://img.shields.io/nuget/dt/MailTd" alt="NuGet Downloads"></a>
   <img src="https://img.shields.io/badge/.NET-8%2B-512BD4" alt=".NET 8+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4C9A2A" alt="MIT License"></a>
 </p>
